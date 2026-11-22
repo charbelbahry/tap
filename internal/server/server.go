@@ -119,27 +119,31 @@ func (s *Server) handleLine(c *client, line string) bool {
 		return true
 	}
 
-	var res game.Result
+	res := s.dispatch(c, cmd, args)
+	s.reply(c, res.Reply)
+	s.deliver(res.Events)
+	return !res.Close
+}
+
+// dispatch runs cmd according to the connection state: before CONNECT only
+// CONNECT and QUIT are allowed. Call it while holding s.mu.
+func (s *Server) dispatch(c *client, cmd, args string) game.Result {
 	switch {
 	case c.name == "" && cmd == "CONNECT":
-		res = s.game.Connect(args)
+		res := s.game.Connect(args)
 		if res.Reply == protocol.OKConnected {
 			c.name = args
 			s.clients[args] = c
 		}
+		return res
 	case c.name == "" && cmd == "QUIT":
-		res = game.Result{Reply: protocol.OKBye, Close: true}
+		return game.Result{Reply: protocol.OKBye, Close: true}
 	case c.name == "":
-		res = game.Result{Reply: protocol.ErrNotAuthenticated}
+		return game.Result{Reply: protocol.ErrNotAuthenticated}
 	case cmd == "CONNECT":
-		res = game.Result{Reply: protocol.ErrAlreadyConnected}
-	default:
-		res = s.game.Handle(c.name, cmd, args)
+		return game.Result{Reply: protocol.ErrAlreadyConnected}
 	}
-
-	s.reply(c, res.Reply)
-	s.deliver(res.Events)
-	return !res.Close
+	return s.game.Handle(c.name, cmd, args)
 }
 
 // reply logs a reply and queues it. Call it while holding s.mu.

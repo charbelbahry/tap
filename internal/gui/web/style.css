@@ -58,7 +58,7 @@ input:focus { outline: 2px solid var(--amber); }
     "header header header header"
     "nav    nav    nav    nav"
     "room   room   room   here"
-    "exits  inv    quests group"
+    "exits  exits  exits  group"
     "chat   chat   log    log";
 }
 #game > header     { grid-area: header; }
@@ -66,8 +66,6 @@ input:focus { outline: 2px solid var(--amber); }
 #room              { grid-area: room; }
 #here              { grid-area: here; }
 #exits-panel       { grid-area: exits; }
-#inventory-panel   { grid-area: inv; }
-#quests-panel      { grid-area: quests; }
 #group-panel       { grid-area: group; }
 #chat              { grid-area: chat; }
 #log               { grid-area: log; }
@@ -132,3 +130,22 @@ input:focus { outline: 2px solid var(--amber); }
 #chat-form input, #raw-form input, #invite-form input { flex: 1; min-width: 0; }
 #exits, #group-panel { display: flex; flex-wrap: wrap; gap: 8px; align-content: start; }
 #group-panel > h2, #group-panel > p, #invite-form, #group-invite { flex-basis: 100%; }
+
+/* Dropdowns in the action bar (Inventory, Quests): the list floats under the button */
+.dropdown { position: relative; }
+.dropdown > summary { list-style: none; }
+.dropdown > summary::-webkit-details-marker { display: none; }
+.dropdown[open] > summary { background: var(--amber); color: var(--bg); }
+.dropdown > .list {
+  position: absolute; z-index: 10; top: calc(100% + 6px); left: 0;
+  min-width: 260px; max-height: 300px; overflow-y: auto;
+  background: var(--panel); border: 2px solid var(--amber); box-shadow: 4px 4px 0 #000;
+  padding: 8px;
+}
+.dropdown > .list:empty::before { content: "Nothing yet"; color: var(--dim); }
+
+/* Chat scope tab in use */
+.tabs .btn.active { border-color: var(--amber); color: var(--amber); }
+
+/* Minimap: app.js draws it on the canvas */
+#map { display: block; flex-basis: 100%; max-width: 100%; margin-top: 8px; }

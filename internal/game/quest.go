@@ -107,60 +107,56 @@ func (g *Game) quest(p *Player, args string) Result {
 	if p == nil || strings.TrimSpace(args) == "" {
 		return Result{Reply: protocol.ErrBadRequest}
 	}
-
 	npcID, _ := g.findNPCInRoom(p.Room, args)
 	if npcID == "" {
 		return Result{Reply: protocol.ErrNPCNotFound}
 	}
-
 	if p.Quests == nil {
 		p.Quests = make(map[string]*QuestProgress)
 	}
-
 	qID, q := g.findGiverQuest(p, npcID)
 	if qID == "" {
 		return Result{Reply: protocol.ErrNoQuest}
 	}
 
 	prog := p.Quests[qID]
-	reward := g.rewardStr(q.Reward)
-
-	// First call: accept quest and return status available
-	if prog == nil {
+	switch {
+	case prog == nil: // first call: accept the quest
 		p.Quests[qID] = &QuestProgress{Status: "active"}
-		resp, _ := json.Marshal(map[string]any{
-			"quest_id":    qID,
-			"description": q.Description,
-			"reward":      reward,
-			"status":      "available",
-		})
-		return Result{Reply: "OK " + string(resp)}
+		return g.questReply(qID, q, "available")
+	case !objectiveMet(p, q, prog):
+		return g.questReply(qID, q, "active")
 	}
+	g.completeQuest(p, q)
+	prog.Status = "completed"
+	return g.questReply(qID, q, "completed")
+}
 
-	// Check if objective is met
-	met := false
-	if q.Objective.Kill != "" && prog.Killed {
-		met = true
-	} else if q.Objective.Deliver != "" && slices.Contains(p.Inventory, q.Objective.Deliver) {
-		met = true
+// questReply builds the OK reply for QUEST.
+func (g *Game) questReply(qID string, q world.Quest, status string) Result {
+	resp, _ := json.Marshal(map[string]any{
+		"quest_id":    qID,
+		"description": q.Description,
+		"reward":      g.rewardStr(q.Reward),
+		"status":      status,
+	})
+	return Result{Reply: "OK " + string(resp)}
+}
+
+// objectiveMet reports whether p has done what quest q asks.
+func objectiveMet(p *Player, q world.Quest, prog *QuestProgress) bool {
+	if q.Objective.Kill != "" {
+		return prog.Killed
 	}
+	return q.Objective.Deliver != "" && slices.Contains(p.Inventory, q.Objective.Deliver)
+}
 
-	if !met {
-		resp, _ := json.Marshal(map[string]any{
-			"quest_id":    qID,
-			"description": q.Description,
-			"reward":      reward,
-			"status":      "active",
-		})
-		return Result{Reply: "OK " + string(resp)}
-	}
-
-	// Complete quest and grant rewards
-	if q.Objective.Deliver != "" {
-		p.Inventory = slices.DeleteFunc(p.Inventory, func(id string) bool { return id == q.Objective.Deliver })
-		spawn := g.findStartingRoomForItem(q.Objective.Deliver)
-		if spawn != "" {
-			g.roomItems[spawn] = append(g.roomItems[spawn], q.Objective.Deliver)
+// completeQuest takes the delivered item back to its spawn room and grants the rewards.
+func (g *Game) completeQuest(p *Player, q world.Quest) {
+	if item := q.Objective.Deliver; item != "" {
+		p.Inventory = slices.DeleteFunc(p.Inventory, func(id string) bool { return id == item })
+		if spawn := g.findStartingRoomForItem(item); spawn != "" {
+			g.roomItems[spawn] = append(g.roomItems[spawn], item)
 		}
 	}
 
@@ -177,15 +173,6 @@ func (g *Game) quest(p *Player, args string) Result {
 			p.MaxHP += it.MaxHPBonus
 		}
 	}
-
-	prog.Status = "completed"
-	resp, _ := json.Marshal(map[string]any{
-		"quest_id":    qID,
-		"description": q.Description,
-		"reward":      reward,
-		"status":      "completed",
-	})
-	return Result{Reply: "OK " + string(resp)}
 }
 
 // quests handles QUESTS. Reply: OK [{"quest_id":..,"status":..,"progress":..}].
@@ -193,42 +180,25 @@ func (g *Game) quests(p *Player) Result {
 	if p == nil {
 		return Result{Reply: protocol.ErrBadRequest}
 	}
-	if p.Quests == nil || len(p.Quests) == 0 {
+	if len(p.Quests) == 0 {
 		return Result{Reply: "OK []"}
 	}
 
-	var qIDs []string
+	qIDs := make([]string, 0, len(p.Quests))
 	for id := range p.Quests {
 		qIDs = append(qIDs, id)
 	}
 	sort.Strings(qIDs)
 
-	var list []map[string]any
+	list := make([]map[string]any, 0, len(qIDs))
 	for _, id := range qIDs {
 		prog := p.Quests[id]
-		q := g.world.Quests[id]
-		progress := ""
+		entry := map[string]any{"quest_id": id, "status": prog.Status}
 		if prog.Status == "active" {
-			if q.Objective.Kill != "" {
-				if prog.Killed {
-					progress = "1/1"
-				} else {
-					progress = "0/1"
-				}
-			} else if q.Objective.Deliver != "" {
-				if slices.Contains(p.Inventory, q.Objective.Deliver) {
-					progress = "1/1"
-				} else {
-					progress = "0/1"
-				}
+			entry["progress"] = "0/1"
+			if objectiveMet(p, g.world.Quests[id], prog) {
+				entry["progress"] = "1/1"
 			}
-		}
-		entry := map[string]any{
-			"quest_id": id,
-			"status":   prog.Status,
-		}
-		if progress != "" {
-			entry["progress"] = progress
 		}
 		list = append(list, entry)
 	}

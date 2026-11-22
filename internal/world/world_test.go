@@ -270,4 +270,3 @@ func TestLoad_FullWorldIntegrity(t *testing.T) {
 		t.Errorf("expected 5 quests in full world, got %d", len(w.Quests))
 	}
 }
-

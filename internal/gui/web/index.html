@@ -32,8 +32,15 @@
     <nav id="commands">
       <button class="btn" data-cmd="LOOK">Look</button>
       <button class="btn" data-cmd="STATUS">Status</button>
-      <button class="btn" data-cmd="INVENTORY">Inventory</button>
-      <button class="btn" data-cmd="QUESTS">Quests</button>
+      <!-- Inventory and Quests are dropdowns: opening one sends INVENTORY or QUESTS -->
+      <details class="dropdown" id="inventory-panel" data-cmd="INVENTORY">
+        <summary class="btn">Inventory</summary>
+        <ul class="list" id="inventory"></ul>
+      </details>
+      <details class="dropdown" id="quests-panel" data-cmd="QUESTS">
+        <summary class="btn">Quests</summary>
+        <ul class="list" id="quests"></ul>
+      </details>
       <button class="btn" data-cmd="WHO">Who</button>
       <button class="btn" data-cmd="DEFEND">Defend</button>
       <button class="btn" data-cmd="FLEE">Flee</button>
@@ -44,10 +51,7 @@
       <img id="room-img" alt="Room scene">
       <h2 id="room-name">Votive Chapel</h2>
       <p id="room-desc">Candles burn without wax beneath a roof that fell in long ago.</p>
-      <div id="story">
-        <h3>Sister Ilvane</h3>
-        <p>The flame holds you here, Vigilant. Speak with me when you are ready.</p>
-      </div>
+      <div id="story"></div>
     </main>
 
     <aside class="panel" id="here">
@@ -62,17 +66,7 @@
     <section class="panel" id="exits-panel">
       <h2>Exits and map</h2>
       <div id="exits"><button class="btn">east</button></div>
-      <div id="map"></div>
-    </section>
-
-    <section class="panel" id="inventory-panel">
-      <h2>Inventory</h2>
-      <ul class="list" id="inventory"><li>Rusted Censer</li></ul>
-    </section>
-
-    <section class="panel" id="quests-panel">
-      <h2>Quests</h2>
-      <ul class="list" id="quests"><li>The First Vigil · active</li></ul>
+      <canvas id="map" aria-label="Minimap of explored rooms"></canvas>
     </section>
 
     <section class="panel" id="group-panel">

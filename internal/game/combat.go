@@ -85,6 +85,14 @@ func (g *Game) recordQuestKill(p *Player, npcID string) {
 	g.advanceKillQuest(p, npcID)
 }
 
+// combatReply marshals fields as the OK reply and sends the same JSON to
+// the given players as EVT ROOM COMBAT <player> <npc> <json>.
+func combatReply(fields map[string]any, to []string, player, npcID string) (string, Event) {
+	resp, _ := json.Marshal(fields)
+	evt := Event{To: to, Line: "EVT ROOM COMBAT " + player + " " + npcID + " " + string(resp)}
+	return "OK " + string(resp), evt
+}
+
 // attack handles ATTACK <npc>.
 // Replies: OK {"attacker_hp":..,"target_hp":..,"damage":..,"status":".."},
 // ERR 404 NPC_NOT_FOUND, ERR 405 NPC_NOT_HOSTILE. Event: ROOM COMBAT.
@@ -105,65 +113,52 @@ func (g *Game) attack(p *Player, args string) Result {
 		g.enemyHP[npcID] = npc.Stats.HP
 	}
 
-	playerDmg := 8 + rand.Intn(5) + p.DamageBonus
-	if npcID == "npc.baal" && !g.roomHasItem(p.Room, "item.unspoken_question") {
-		playerDmg = 0
-	}
-
+	playerDmg := g.playerDamage(p, npcID)
 	g.enemyHP[npcID] -= playerDmg
 	if g.enemyHP[npcID] <= 0 {
-		g.enemyHP[npcID] = 0
-		g.enemyRespawnAt[npcID] = time.Now().Add(45 * time.Second)
-		p.InCombat = false
-		p.CombatTarget = ""
-		g.creditKill(p, npcID)
-
-		resp, _ := json.Marshal(map[string]any{
-			"attacker_hp": p.HP,
-			"target_hp":   0,
-			"damage":      playerDmg,
-			"status":      "victory",
-		})
-		evt := Event{
-			To:   g.namesInRoom(p.Room),
-			Line: "EVT ROOM COMBAT " + p.Name + " " + npcID + " " + string(resp),
-		}
-		return Result{Reply: "OK " + string(resp), Events: []Event{evt}}
+		return g.killEnemy(p, npcID, playerDmg)
 	}
 
 	p.InCombat = true
 	p.CombatTarget = npcID
-
-	enemyDmg := calcDamage(npc.Stats.DamageMin, npc.Stats.DamageMax, 0)
-	p.HP -= enemyDmg
+	p.HP -= calcDamage(npc.Stats.DamageMin, npc.Stats.DamageMax, 0)
 
 	if p.HP <= 0 {
 		oldRoom := p.Room
 		g.handlePlayerDeath(p)
-		resp, _ := json.Marshal(map[string]any{
-			"attacker_hp": 50,
-			"target_hp":   g.enemyHP[npcID],
-			"damage":      playerDmg,
-			"status":      "defeat",
-		})
-		events := append([]Event{{
-			To:   g.namesInRoom(oldRoom),
-			Line: "EVT ROOM COMBAT " + p.Name + " " + npcID + " " + string(resp),
-		}}, g.presenceEvents(oldRoom, p)...)
-		return Result{Reply: "OK " + string(resp), Events: events}
+		reply, evt := combatReply(map[string]any{
+			"attacker_hp": 50, "target_hp": g.enemyHP[npcID], "damage": playerDmg, "status": "defeat",
+		}, g.namesInRoom(oldRoom), p.Name, npcID)
+		return Result{Reply: reply, Events: append([]Event{evt}, g.presenceEvents(oldRoom, p)...)}
 	}
 
-	resp, _ := json.Marshal(map[string]any{
-		"attacker_hp": p.HP,
-		"target_hp":   g.enemyHP[npcID],
-		"damage":      playerDmg,
-		"status":      "combat",
-	})
-	evt := Event{
-		To:   g.othersInRoom(p),
-		Line: "EVT ROOM COMBAT " + p.Name + " " + npcID + " " + string(resp),
+	reply, evt := combatReply(map[string]any{
+		"attacker_hp": p.HP, "target_hp": g.enemyHP[npcID], "damage": playerDmg, "status": "combat",
+	}, g.othersInRoom(p), p.Name, npcID)
+	return Result{Reply: reply, Events: []Event{evt}}
+}
+
+// playerDamage rolls p's hit: 8-12 plus bonuses. Baal takes no damage
+// unless someone in the room carries the Unspoken Question.
+func (g *Game) playerDamage(p *Player, npcID string) int {
+	if npcID == "npc.baal" && !g.roomHasItem(p.Room, "item.unspoken_question") {
+		return 0
 	}
-	return Result{Reply: "OK " + string(resp), Events: []Event{evt}}
+	return 8 + rand.Intn(5) + p.DamageBonus
+}
+
+// killEnemy ends a fight that p won: the enemy respawns in 45s and p's group gets kill credit.
+func (g *Game) killEnemy(p *Player, npcID string, playerDmg int) Result {
+	g.enemyHP[npcID] = 0
+	g.enemyRespawnAt[npcID] = time.Now().Add(45 * time.Second)
+	p.InCombat = false
+	p.CombatTarget = ""
+	g.creditKill(p, npcID)
+
+	reply, evt := combatReply(map[string]any{
+		"attacker_hp": p.HP, "target_hp": 0, "damage": playerDmg, "status": "victory",
+	}, g.namesInRoom(p.Room), p.Name, npcID)
+	return Result{Reply: reply, Events: []Event{evt}}
 }
 
 // defend handles DEFEND. Replies: OK {"hp":..,"damage_taken":..,"status":".."},
@@ -173,35 +168,24 @@ func (g *Game) defend(p *Player) Result {
 		return Result{Reply: protocol.ErrNotInCombat}
 	}
 
-	npc := g.world.NPCs[p.CombatTarget]
+	target := p.CombatTarget // handlePlayerDeath clears it, the event still needs it
+	npc := g.world.NPCs[target]
 	taken := calcDamage(npc.Stats.DamageMin, npc.Stats.DamageMax, 0) / 2
 	p.HP -= taken
 
 	if p.HP <= 0 {
 		oldRoom := p.Room
 		g.handlePlayerDeath(p)
-		resp, _ := json.Marshal(map[string]any{
-			"hp":           50,
-			"damage_taken": taken,
-			"status":       "defeat",
-		})
-		events := append([]Event{{
-			To:   g.namesInRoom(oldRoom),
-			Line: "EVT ROOM COMBAT " + p.Name + " " + p.CombatTarget + " " + string(resp),
-		}}, g.presenceEvents(oldRoom, p)...)
-		return Result{Reply: "OK " + string(resp), Events: events}
+		reply, evt := combatReply(map[string]any{
+			"hp": 50, "damage_taken": taken, "status": "defeat",
+		}, g.namesInRoom(oldRoom), p.Name, target)
+		return Result{Reply: reply, Events: append([]Event{evt}, g.presenceEvents(oldRoom, p)...)}
 	}
 
-	resp, _ := json.Marshal(map[string]any{
-		"hp":           p.HP,
-		"damage_taken": taken,
-		"status":       "combat",
-	})
-	evt := Event{
-		To:   g.othersInRoom(p),
-		Line: "EVT ROOM COMBAT " + p.Name + " " + p.CombatTarget + " " + string(resp),
-	}
-	return Result{Reply: "OK " + string(resp), Events: []Event{evt}}
+	reply, evt := combatReply(map[string]any{
+		"hp": p.HP, "damage_taken": taken, "status": "combat",
+	}, g.othersInRoom(p), p.Name, target)
+	return Result{Reply: reply, Events: []Event{evt}}
 }
 
 // flee handles FLEE. Replies: OK room=<room-id>, ERR 408 NOT_IN_COMBAT.

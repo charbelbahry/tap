@@ -18,44 +18,11 @@ func (g *Game) group(p *Player, args string) Result {
 
 	switch strings.ToUpper(sub) {
 	case "CREATE":
-		if p.Group != nil {
-			return Result{Reply: protocol.ErrAlreadyInGroup}
-		}
-		g.nextGroup++
-		p.Group = &Group{ID: fmt.Sprintf("grp.%d", g.nextGroup), Members: []string{p.Name}}
-		return Result{Reply: "OK group=" + p.Group.ID}
-
+		return g.groupCreate(p)
 	case "INVITE":
-		if p.Group == nil {
-			return Result{Reply: protocol.ErrNotInGroup}
-		}
-		target := g.players[arg]
-		if target == nil {
-			return Result{Reply: protocol.ErrPlayerNotFound}
-		}
-		if target.Group != nil {
-			return Result{Reply: protocol.ErrAlreadyInGroup}
-		}
-		target.Invite = p.Group
-		leader := p.Group.Members[0]
-		return Result{Reply: protocol.OK, Events: []Event{
-			{To: []string{target.Name}, Line: "EVT GROUP INVITE " + leader},
-		}}
-
+		return g.groupInvite(p, arg)
 	case "JOIN":
-		if p.Group != nil {
-			return Result{Reply: protocol.ErrAlreadyInGroup}
-		}
-		grp := p.Invite
-		if grp == nil || len(grp.Members) == 0 || grp.Members[0] != arg {
-			return Result{Reply: protocol.ErrNotInvited}
-		}
-		grp.Members = append(grp.Members, p.Name)
-		p.Group, p.Invite = grp, nil
-		return Result{Reply: "OK group=" + grp.ID, Events: []Event{
-			{To: grp.Members, Line: "EVT GROUP JOIN " + p.Name},
-		}}
-
+		return g.groupJoin(p, arg)
 	case "LEAVE":
 		if p.Group == nil {
 			return Result{Reply: protocol.ErrNotInGroup}
@@ -63,6 +30,51 @@ func (g *Game) group(p *Player, args string) Result {
 		return Result{Reply: protocol.OK, Events: g.leaveGroup(p)}
 	}
 	return Result{Reply: protocol.ErrBadRequest}
+}
+
+// groupCreate makes p the leader of a new group.
+func (g *Game) groupCreate(p *Player) Result {
+	if p.Group != nil {
+		return Result{Reply: protocol.ErrAlreadyInGroup}
+	}
+	g.nextGroup++
+	p.Group = &Group{ID: fmt.Sprintf("grp.%d", g.nextGroup), Members: []string{p.Name}}
+	return Result{Reply: "OK group=" + p.Group.ID}
+}
+
+// groupInvite invites the player named target to p's group.
+func (g *Game) groupInvite(p *Player, name string) Result {
+	if p.Group == nil {
+		return Result{Reply: protocol.ErrNotInGroup}
+	}
+	target := g.players[name]
+	if target == nil {
+		return Result{Reply: protocol.ErrPlayerNotFound}
+	}
+	if target.Group != nil {
+		return Result{Reply: protocol.ErrAlreadyInGroup}
+	}
+	target.Invite = p.Group
+	leader := p.Group.Members[0]
+	return Result{Reply: protocol.OK, Events: []Event{
+		{To: []string{target.Name}, Line: "EVT GROUP INVITE " + leader},
+	}}
+}
+
+// groupJoin adds p to the group led by leader, if p was invited to it.
+func (g *Game) groupJoin(p *Player, leader string) Result {
+	if p.Group != nil {
+		return Result{Reply: protocol.ErrAlreadyInGroup}
+	}
+	grp := p.Invite
+	if grp == nil || len(grp.Members) == 0 || grp.Members[0] != leader {
+		return Result{Reply: protocol.ErrNotInvited}
+	}
+	grp.Members = append(grp.Members, p.Name)
+	p.Group, p.Invite = grp, nil
+	return Result{Reply: "OK group=" + grp.ID, Events: []Event{
+		{To: grp.Members, Line: "EVT GROUP JOIN " + p.Name},
+	}}
 }
 
 // leaveGroup removes p from its group and returns the GROUP LEAVE event.

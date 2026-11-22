@@ -98,50 +98,38 @@ func New(w *world.World, log *slog.Logger) *Game {
 	return g
 }
 
+// handlers maps each command to its handler. Commands that take no
+// arguments ignore args. CONNECT is not here: see Connect.
+var handlers = map[string]func(g *Game, p *Player, args string) Result{
+	// Role A
+	"QUIT":  func(*Game, *Player, string) Result { return Result{Reply: protocol.OKBye, Close: true} },
+	"CHAT":  (*Game).chat,
+	"WHO":   func(g *Game, _ *Player, _ string) Result { return g.who() },
+	"GROUP": (*Game).group,
+
+	// Role B
+	"LOOK":      func(g *Game, p *Player, _ string) Result { return g.look(p) },
+	"MOVE":      (*Game).move,
+	"TAKE":      (*Game).take,
+	"DROP":      (*Game).drop,
+	"INVENTORY": func(g *Game, p *Player, _ string) Result { return g.inventory(p) },
+	"TALK":      (*Game).talk,
+	"ATTACK":    (*Game).attack,
+	"DEFEND":    func(g *Game, p *Player, _ string) Result { return g.defend(p) },
+	"FLEE":      func(g *Game, p *Player, _ string) Result { return g.flee(p) },
+	"STATUS":    func(g *Game, p *Player, _ string) Result { return g.status(p) },
+	"QUEST":     (*Game).quest,
+	"QUESTS":    func(g *Game, p *Player, _ string) Result { return g.quests(p) },
+}
+
 // Handle runs one command for a connected player.
 // CONNECT is handled separately by Connect, before a player exists.
 func (g *Game) Handle(name, cmd, args string) Result {
-	p := g.players[name]
-	switch cmd {
-	// Role A
-	case "QUIT":
-		return Result{Reply: protocol.OKBye, Close: true}
-	case "CHAT":
-		return g.chat(p, args)
-	case "WHO":
-		return g.who()
-	case "GROUP":
-		return g.group(p, args)
-
-	// Role B
-	case "LOOK":
-		return g.look(p)
-	case "MOVE":
-		return g.move(p, args)
-	case "TAKE":
-		return g.take(p, args)
-	case "DROP":
-		return g.drop(p, args)
-	case "INVENTORY":
-		return g.inventory(p)
-	case "TALK":
-		return g.talk(p, args)
-	case "ATTACK":
-		return g.attack(p, args)
-	case "DEFEND":
-		return g.defend(p)
-	case "FLEE":
-		return g.flee(p)
-	case "STATUS":
-		return g.status(p)
-	case "QUEST":
-		return g.quest(p, args)
-	case "QUESTS":
-		return g.quests(p)
-
-	default:
+	h, ok := handlers[cmd]
+	if !ok {
 		return Result{Reply: protocol.ErrBadRequest}
 	}
+	return h(g, g.players[name], args)
 }
 
 // allNames returns every connected player's name.

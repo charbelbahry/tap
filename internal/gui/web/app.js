@@ -57,11 +57,18 @@ function fillList(listId, ids, folder, actions) {
   }
 }
 
-function send(cmd, quiet = false) {
+// quiet: no game-log line for the reply. raw=false: also keep it out of the raw log
+// (used by the background LOOK poll so it does not bury real traffic).
+function send(cmd, quiet = false, raw = true) {
   if (!ws || ws.readyState !== WebSocket.OPEN) return;
-  pending.push({ cmd, quiet });
+  pending.push({ cmd, quiet, raw });
   ws.send(cmd);
-  addLine("raw-log", "> " + cmd);
+  if (raw) addLine("raw-log", "> " + cmd);
+}
+
+// "ERR 408 NOT_IN_COMBAT" -> "not in combat"
+function errText(line) {
+  return line.split(" ").slice(2).join(" ").toLowerCase().replace(/_/g, " ");
 }
 
 // ---------- replies ----------
@@ -72,7 +79,7 @@ function onReply(cmd, line, quiet) {
 
   if (!ok) {
     if (verb === "CONNECT") $("login-error").textContent = line;
-    else addLine("game-log", line);
+    else addLine("game-log", `✗ ${cmd}: ${errText(line)}`);
     return;
   }
 
@@ -82,41 +89,65 @@ function onReply(cmd, line, quiet) {
       $("login").hidden = true;
       $("game").hidden = false;
       ["LOOK", "STATUS", "INVENTORY", "QUESTS", "WHO"].forEach((c) => send(c, true));
-      setInterval(() => send("LOOK", true), 5000);
+      setInterval(() => send("LOOK", true, false), 5000);
       break;
-    case "LOOK": showRoom(json(line)); break;
-    case "STATUS": showStatus(json(line)); break;
-    case "INVENTORY":
-      fillList("inventory", json(line) || [], "items", [["Drop", "DROP"]]);
-      break;
-    case "QUESTS":
-      $("quests").replaceChildren();
-      for (const q of json(line) || []) {
-        addLine("quests", `${label(q.quest_id)} · ${q.status}${q.progress ? " " + q.progress : ""}`);
+    case "LOOK": {
+      const d = json(line);
+      showRoom(d);
+      if (!quiet && d) {
+        addLine("game-log", `You look around: ${d.room.name}. Exits: ${Object.keys(d.room.exits || {}).join(", ") || "none"}.`);
       }
       break;
+    }
+    case "STATUS": {
+      const d = json(line);
+      showStatus(d);
+      if (!quiet && d) addLine("game-log", `Status: ${d.hp} / ${d.max_hp} HP, ${d.status}.`);
+      break;
+    }
+    case "INVENTORY": {
+      const ids = json(line) || [];
+      fillList("inventory", ids, "items", [["Drop", "DROP"]]);
+      if (!quiet) addLine("game-log", `Inventory: ${ids.map(label).join(", ") || "empty"}.`);
+      break;
+    }
+    case "QUESTS": {
+      const list = json(line) || [];
+      $("quests").replaceChildren();
+      for (const q of list) {
+        addLine("quests", `${label(q.quest_id)} · ${q.status}${q.progress ? " " + q.progress : ""}`);
+      }
+      if (!quiet) addLine("game-log", `Quests: ${list.length ? list.map((q) => `${label(q.quest_id)} (${q.status})`).join(", ") : "none"}.`);
+      break;
+    }
     case "WHO": {
       const d = json(line);
-      $("count-online").textContent = d && d.server != null ? d.server : line.split("=")[1];
+      const n = d && d.server != null ? d.server : line.split("=")[1];
+      $("count-online").textContent = n;
+      if (!quiet) addLine("game-log", `Players online: ${n}.`);
       break;
     }
     case "TALK": {
       const d = json(line);
-      const npc = cmd.split(" ").slice(1).join(" ");
-      showStory(label(npc), d && d.dialogue ? d.dialogue : line.slice(3));
+      const npc = label(cmd.split(" ").slice(1).join(" "));
+      const text = d && d.dialogue ? d.dialogue : line.slice(3);
+      showStory(npc, text);
+      addLine("game-log", `${npc}: "${text}"`);
       break;
     }
     case "QUEST": {
       const d = json(line);
-      if (d) showStory(label(d.quest_id), `${d.description} (${d.status})`);
-      else addLine("game-log", line);
+      if (d) {
+        showStory(label(d.quest_id), `${d.description} (${d.status}, reward: ${d.reward})`);
+        addLine("game-log", `Quest ${label(d.quest_id)}: ${d.status}.`);
+      } else addLine("game-log", line);
       send("QUESTS", true);
       send("STATUS", true);
       break;
     }
     case "MOVE": case "FLEE": case "TAKE": case "DROP": case "ATTACK": case "DEFEND":
-      addLine("game-log", `${cmd} → ${line.slice(3)}`);
-      ["LOOK", "STATUS", "INVENTORY"].forEach((c) => send(c, true));
+      addLine("game-log", describe(cmd, line));
+      REFRESH[verb].forEach((c) => send(c, true));
       break;
     case "GROUP":
       if (line.includes("group=")) $("group-status").textContent = line.slice(3);
@@ -127,6 +158,89 @@ function onReply(cmd, line, quiet) {
       break; // the socket closes right after
     default:
       if (!quiet) addLine("game-log", line);
+  }
+}
+
+// What each action can change, so we only re-ask for that
+// (the server allows 10 commands per second).
+const REFRESH = {
+  MOVE: ["LOOK", "STATUS"], FLEE: ["LOOK", "STATUS"],
+  TAKE: ["LOOK", "INVENTORY"], DROP: ["LOOK", "INVENTORY"],
+  ATTACK: ["LOOK", "STATUS"], DEFEND: ["STATUS"],
+};
+
+// One readable game-log line for MOVE, FLEE, TAKE, DROP, ATTACK and DEFEND replies.
+function describe(cmd, line) {
+  const verb = cmd.split(" ")[0].toUpperCase();
+  const target = label(cmd.split(" ").slice(1).join(" "));
+  const d = json(line);
+  const value = line.split("=")[1];
+  if (verb === "MOVE" || verb === "FLEE") return `${verb === "FLEE" ? "You flee" : "You go"} to ${label(value)}.`;
+  if (verb === "TAKE") return `You take the ${label(value)}.`;
+  if (verb === "DROP") return `You drop the ${label(value)}.`;
+  if (verb === "ATTACK" && d) {
+    return `You hit ${target} for ${d.damage} (enemy HP ${d.target_hp}). Your HP: ${d.attacker_hp}. ${d.status.toUpperCase()}`;
+  }
+  if (verb === "DEFEND" && d) return `You raise your guard and take ${d.damage_taken} damage. Your HP: ${d.hp}. ${d.status.toUpperCase()}`;
+  return `${cmd} → ${line.slice(3)}`;
+}
+
+// ---------- minimap ----------
+// The client only sees the rooms the server shows it, so the map grows as you
+// explore: visited rooms by name, exits you have seen but not entered as "?".
+const STEP = { north: [0, -1], south: [0, 1], east: [1, 0], west: [-1, 0], up: [1, -1], down: [-1, 1] };
+const map = { pos: {}, names: {}, links: new Set(), here: "" };
+
+function updateMap(room) {
+  if (!(room.id in map.pos)) map.pos[room.id] = [0, 0]; // the first room is the centre
+  map.names[room.id] = room.name;
+  map.here = room.id;
+  const [x, y] = map.pos[room.id];
+  for (const [dir, to] of Object.entries(room.exits || {})) {
+    const step = STEP[dir.toLowerCase()];
+    if (!step) continue;
+    if (!(to in map.pos)) map.pos[to] = [x + step[0], y + step[1]];
+    map.links.add([room.id, to].sort().join("|"));
+  }
+  drawMap();
+}
+
+function drawMap() {
+  const W = 130, H = 46, BOX_W = 118, BOX_H = 28;
+  const cells = Object.values(map.pos);
+  const minX = Math.min(...cells.map((c) => c[0])), minY = Math.min(...cells.map((c) => c[1]));
+  const cols = Math.max(...cells.map((c) => c[0])) - minX + 1;
+  const rows = Math.max(...cells.map((c) => c[1])) - minY + 1;
+  const canvas = $("map");
+  canvas.width = cols * W;
+  canvas.height = rows * H;
+  const ctx = canvas.getContext("2d");
+  const css = getComputedStyle(document.documentElement);
+  const color = (v) => css.getPropertyValue(v).trim();
+  const centre = (id) => [(map.pos[id][0] - minX + 0.5) * W, (map.pos[id][1] - minY + 0.5) * H];
+
+  ctx.strokeStyle = color("--edge");
+  ctx.lineWidth = 3;
+  for (const link of map.links) {
+    const [a, b] = link.split("|").map(centre);
+    ctx.beginPath(); ctx.moveTo(...a); ctx.lineTo(...b); ctx.stroke();
+  }
+
+  ctx.font = "16px VT323, monospace";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  for (const id of Object.keys(map.pos)) {
+    const [cx, cy] = centre(id);
+    const known = id in map.names;
+    ctx.fillStyle = id === map.here ? color("--amber") : color("--panel");
+    ctx.fillRect(cx - BOX_W / 2, cy - BOX_H / 2, BOX_W, BOX_H);
+    ctx.lineWidth = 2;
+    ctx.setLineDash(known ? [] : [4, 3]);
+    ctx.strokeStyle = known ? color("--amber") : color("--dim");
+    ctx.strokeRect(cx - BOX_W / 2, cy - BOX_H / 2, BOX_W, BOX_H);
+    ctx.setLineDash([]);
+    ctx.fillStyle = id === map.here ? color("--bg") : known ? color("--text") : color("--dim");
+    ctx.fillText(known ? map.names[id] : "?", cx, cy, BOX_W - 6);
   }
 }
 
@@ -146,6 +260,7 @@ function showRoom(d) {
 
   $("exits").replaceChildren();
   for (const dir of Object.keys(d.room.exits || {})) $("exits").append(btn(dir, "MOVE " + dir));
+  updateMap(d.room);
 }
 
 function showStatus(d) {
@@ -179,12 +294,26 @@ function onEvent(line) {
     $("group-invite").replaceChildren(`Invite from ${leader} `, btn("Join", "GROUP JOIN " + leader));
   } else if (scope === "GROUP") {
     addLine("game-log", `${w[3]} ${type === "JOIN" ? "joined" : "left"} your group`);
+  } else if (scope === "ROOM" && (w[3] === me || w[4] === me)) {
+    // about us: our own reply already logged it and refreshed the room
   } else if (scope === "ROOM") {
     // PRESENCE, ITEM, COMBAT: log it and refresh the room
-    addLine("game-log", w.slice(2).join(" "));
+    addLine("game-log", roomEventText(w));
     send("LOOK", true);
   }
   // anything else is unknown: ignored (it is still in the raw log)
+}
+
+// "EVT ROOM PRESENCE ENTER bob" -> "bob enters the room."
+function roomEventText(w) {
+  const type = w[2];
+  if (type === "PRESENCE") return `${w[4]} ${w[3] === "ENTER" ? "enters" : "leaves"} the room.`;
+  if (type === "ITEM") return `${w[4]} ${w[3] === "TAKE" ? "takes" : "drops"} the ${label(w[5])}.`;
+  if (type === "COMBAT") {
+    const d = json("OK " + w.slice(5).join(" ")) || {};
+    return `${w[3]} fights ${label(w[4])}: ${d.status || ""}${d.target_hp != null ? `, enemy HP ${d.target_hp}` : ""}.`;
+  }
+  return w.slice(2).join(" ");
 }
 
 // ---------- connection ----------
@@ -195,9 +324,12 @@ function connect() {
 
   ws.onmessage = (e) => {
     const line = String(e.data).replace(/\r?\n$/, "");
-    addLine("raw-log", "< " + line);
-    if (line.startsWith("EVT")) return onEvent(line);
+    if (line.startsWith("EVT")) {
+      addLine("raw-log", "< " + line);
+      return onEvent(line);
+    }
     const p = pending.shift();
+    if (!p || p.raw) addLine("raw-log", "< " + line);
     if (!p) return; // greeting "OK hello proto=1"
     onReply(p.cmd, line, p.quiet);
   };
@@ -220,12 +352,24 @@ $("login-form").onsubmit = (e) => {
   send("CONNECT " + $("login-name").value.trim());
 };
 
-document.querySelectorAll("#commands [data-cmd]").forEach((b) => {
+document.querySelectorAll("#commands button[data-cmd]").forEach((b) => {
   b.onclick = () => send(b.dataset.cmd);
 });
 
+// Opening the Inventory or Quests dropdown sends that command; only one stays open.
+document.querySelectorAll("#commands details[data-cmd]").forEach((d) => {
+  d.ontoggle = () => {
+    if (!d.open) return;
+    send(d.dataset.cmd);
+    document.querySelectorAll("#commands details[open]").forEach((o) => { if (o !== d) o.open = false; });
+  };
+});
+
 document.querySelectorAll("#chat-tabs [data-scope]").forEach((b) => {
-  b.onclick = () => { chatScope = b.dataset.scope; };
+  b.onclick = () => {
+    chatScope = b.dataset.scope;
+    document.querySelectorAll("#chat-tabs .btn").forEach((t) => t.classList.toggle("active", t === b));
+  };
 });
 
 $("chat-form").onsubmit = (e) => {
@@ -257,6 +401,8 @@ $("invite-form").onsubmit = (e) => {
   if (name) send("GROUP INVITE " + name);
   $("invite-name").value = "";
 };
+
+document.querySelector('#chat-tabs [data-scope="GLOBAL"]').classList.add("active");
 
 $("reconnect").onclick = () => location.reload();
 

@@ -29,7 +29,6 @@ const (
 	ErrNPCNotHostile    = "ERR 405 NPC_NOT_HOSTILE"
 	ErrNoQuest          = "ERR 406 NO_QUEST_AVAILABLE"
 	ErrConnectionFailed = "ERR 900 CONNECTION_FAILED"
-	ErrSendFailed       = "ERR 901 SEND_FAILED"
 )
 
 // Error replies we add. Each one is documented in the README.

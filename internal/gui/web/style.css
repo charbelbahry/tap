@@ -144,8 +144,5 @@ input:focus { outline: 2px solid var(--amber); }
 }
 .dropdown > .list:empty::before { content: "Nothing yet"; color: var(--dim); }
 
-/* Chat scope tab in use */
-.tabs .btn.active { border-color: var(--amber); color: var(--amber); }
-
 /* Minimap: app.js draws it on the canvas */
 #map { display: block; flex-basis: 100%; max-width: 100%; margin-top: 8px; }

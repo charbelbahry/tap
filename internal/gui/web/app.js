@@ -121,16 +121,14 @@ function onReply(cmd, line, quiet) {
       break;
     }
     case "WHO": {
-      const d = json(line);
-      const n = d && d.server != null ? d.server : line.split("=")[1];
+      const n = line.split("=")[1];
       $("count-online").textContent = n;
       if (!quiet) addLine("game-log", `Players online: ${n}.`);
       break;
     }
     case "TALK": {
-      const d = json(line);
       const npc = label(cmd.split(" ").slice(1).join(" "));
-      const text = d && d.dialogue ? d.dialogue : line.slice(3);
+      const text = line.slice(3);
       showStory(npc, text);
       addLine("game-log", `${npc}: "${text}"`);
       break;
@@ -366,10 +364,7 @@ document.querySelectorAll("#commands details[data-cmd]").forEach((d) => {
 });
 
 document.querySelectorAll("#chat-tabs [data-scope]").forEach((b) => {
-  b.onclick = () => {
-    chatScope = b.dataset.scope;
-    document.querySelectorAll("#chat-tabs .btn").forEach((t) => t.classList.toggle("active", t === b));
-  };
+  b.onclick = () => { chatScope = b.dataset.scope; };
 });
 
 $("chat-form").onsubmit = (e) => {
@@ -401,8 +396,6 @@ $("invite-form").onsubmit = (e) => {
   if (name) send("GROUP INVITE " + name);
   $("invite-name").value = "";
 };
-
-document.querySelector('#chat-tabs [data-scope="GLOBAL"]').classList.add("active");
 
 $("reconnect").onclick = () => location.reload();
 

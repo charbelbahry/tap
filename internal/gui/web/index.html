@@ -33,11 +33,11 @@
       <button class="btn" data-cmd="LOOK">Look</button>
       <button class="btn" data-cmd="STATUS">Status</button>
       <!-- Inventory and Quests are dropdowns: opening one sends INVENTORY or QUESTS -->
-      <details class="dropdown" id="inventory-panel" data-cmd="INVENTORY">
+      <details class="dropdown" data-cmd="INVENTORY">
         <summary class="btn">Inventory</summary>
         <ul class="list" id="inventory"></ul>
       </details>
-      <details class="dropdown" id="quests-panel" data-cmd="QUESTS">
+      <details class="dropdown" data-cmd="QUESTS">
         <summary class="btn">Quests</summary>
         <ul class="list" id="quests"></ul>
       </details>
@@ -110,7 +110,6 @@
 
   <section class="panel" id="closed" hidden>
     <h2>The candle gutters</h2>
-    <p id="closed-reason">OK bye</p>
     <button class="btn" id="reconnect">Connect again</button>
   </section>
 

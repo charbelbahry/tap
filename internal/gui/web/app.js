@@ -121,14 +121,18 @@ function onReply(cmd, line, quiet) {
       break;
     }
     case "WHO": {
-      const n = line.split("=")[1];
+      // RFC form "OK players=3", or the subject's {"room":[...],"server":3}.
+      const d = json(line);
+      const n = d && d.server != null ? d.server : line.split("=")[1];
       $("count-online").textContent = n;
       if (!quiet) addLine("game-log", `Players online: ${n}.`);
       break;
     }
     case "TALK": {
       const npc = label(cmd.split(" ").slice(1).join(" "));
-      const text = line.slice(3);
+      // RFC form "OK <text>", or the subject's {"npc":..,"dialogue":..}.
+      const d = json(line);
+      const text = d && d.dialogue ? d.dialogue : line.slice(3);
       showStory(npc, text);
       addLine("game-log", `${npc}: "${text}"`);
       break;
@@ -285,6 +289,12 @@ function onEvent(line) {
 
   if (type === "CHAT") {
     addLine("chat-log", `[${scope}] ${w[3]}: ${w.slice(4).join(" ")}`);
+    const li = $("chat-log").lastChild;
+    li.dataset.scope = scope;
+    li.hidden = scope !== chatScope;
+    // Unread marker on the tab of a scope you are not looking at.
+    const tab = document.querySelector(`#chat-tabs [data-scope="${scope}"]`);
+    if (li.hidden && tab && !tab.textContent.endsWith(" *")) tab.textContent += " *";
   } else if (scope === "STATS") {
     $("count-online").textContent = line.split("=")[1];
   } else if (scope === "GROUP" && type === "INVITE") {
@@ -363,8 +373,18 @@ document.querySelectorAll("#commands details[data-cmd]").forEach((d) => {
   };
 });
 
+// Each chat tab shows only its own scope, and Send posts to that scope.
+function showChatScope(scope) {
+  chatScope = scope;
+  document.querySelectorAll("#chat-tabs [data-scope]").forEach((b) => {
+    const on = b.dataset.scope === scope;
+    b.classList.toggle("active", on);
+    if (on) b.textContent = b.textContent.replace(" *", "");
+  });
+  for (const li of $("chat-log").children) li.hidden = li.dataset.scope !== scope;
+}
 document.querySelectorAll("#chat-tabs [data-scope]").forEach((b) => {
-  b.onclick = () => { chatScope = b.dataset.scope; };
+  b.onclick = () => showChatScope(b.dataset.scope);
 });
 
 $("chat-form").onsubmit = (e) => {
@@ -402,4 +422,5 @@ $("reconnect").onclick = () => location.reload();
 ["chat-log", "game-log", "raw-log", "items", "npcs", "players", "inventory", "quests"]
   .forEach((id) => $(id).replaceChildren());
 
+showChatScope("GLOBAL");
 connect();

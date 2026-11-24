@@ -82,6 +82,7 @@ func (g *Game) take(p *Player, args string) Result {
 	p.Inventory = append(p.Inventory, itemID)
 	p.DamageBonus += it.DamageBonus
 	p.MaxHP += it.MaxHPBonus
+	g.log.Info("item_taken", "player", p.Name, "item", itemID, "room", p.Room)
 
 	return Result{
 		Reply:  "OK taken=" + itemID,
@@ -109,6 +110,7 @@ func (g *Game) drop(p *Player, args string) Result {
 	if p.HP > p.MaxHP {
 		p.HP = p.MaxHP
 	}
+	g.log.Info("item_dropped", "player", p.Name, "item", itemID, "room", p.Room)
 
 	return Result{
 		Reply:  "OK dropped=" + itemID,
@@ -143,6 +145,7 @@ func (g *Game) dropAllItems(p *Player) {
 		it := g.world.Items[itemID]
 		p.DamageBonus -= it.DamageBonus
 		p.MaxHP -= it.MaxHPBonus
+		g.log.Info("item_dropped", "player", p.Name, "item", itemID, "room", p.Room, "reason", "disconnect")
 	}
 	p.Inventory = nil
 }

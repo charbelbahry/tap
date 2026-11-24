@@ -114,6 +114,7 @@ input:focus { outline: 2px solid var(--amber); }
 /* .tabs: a row of small buttons above a list */
 .tabs { display: flex; gap: 4px; margin-bottom: 8px; }
 .tabs .btn { border-color: var(--edge); }
+.tabs .btn.active { border-color: var(--amber); background: #4a3c54; }
 
 /* .list: plain rows; chat and logs scroll inside their panel */
 .list { list-style: none; margin: 0 0 8px; padding: 0; }

@@ -95,6 +95,7 @@ func (g *Game) advanceKillQuest(p *Player, npcID string) {
 			q := g.world.Quests[id]
 			if q.Objective.Kill == npcID {
 				prog.Killed = true
+				g.log.Info("quest_progress", "player", p.Name, "quest", id, "progress", "1/1")
 			}
 		}
 	}
@@ -123,12 +124,14 @@ func (g *Game) quest(p *Player, args string) Result {
 	switch {
 	case prog == nil: // first call: accept the quest
 		p.Quests[qID] = &QuestProgress{Status: "active"}
+		g.log.Info("quest_accepted", "player", p.Name, "quest", qID, "giver", npcID)
 		return g.questReply(qID, q, "available")
 	case !objectiveMet(p, q, prog):
 		return g.questReply(qID, q, "active")
 	}
 	g.completeQuest(p, q)
 	prog.Status = "completed"
+	g.log.Info("quest_completed", "player", p.Name, "quest", qID, "reward", g.rewardStr(q.Reward))
 	return g.questReply(qID, q, "completed")
 }
 
@@ -167,6 +170,10 @@ func (g *Game) completeQuest(p *Player, q world.Quest) {
 		p.Title = q.Reward.Title
 	}
 	if q.Reward.Item != "" && !g.itemCarriedByAnyone(q.Reward.Item) {
+		// Items are unique: if the reward was dropped in a room, it moves from there.
+		for room, items := range g.roomItems {
+			g.roomItems[room] = slices.DeleteFunc(items, func(id string) bool { return id == q.Reward.Item })
+		}
 		p.Inventory = append(p.Inventory, q.Reward.Item)
 		if it, ok := g.world.Items[q.Reward.Item]; ok {
 			p.DamageBonus += it.DamageBonus

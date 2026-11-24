@@ -297,3 +297,23 @@ func TestQuests_ListingFormat(t *testing.T) {
 		t.Fatalf("unexpected quest listing: %+v", list)
 	}
 }
+
+// A reward item lying in a room must move to the player, never be copied.
+func TestQuest_RewardItemNotDuplicated(t *testing.T) {
+	g := newTestQuestGame()
+	g.Connect("bob")
+	bob := g.players["bob"]
+	bob.Room = "loc.crypt_gate"
+	g.roomItems["loc.votive_chapel"] = append(g.roomItems["loc.votive_chapel"], "item.vergers_hammer")
+	bob.Inventory = []string{"item.burial_shroud"}
+
+	g.Handle("bob", "QUEST", "old corvin") // accept
+	g.Handle("bob", "QUEST", "old corvin") // complete
+
+	if !slices.Contains(bob.Inventory, "item.vergers_hammer") {
+		t.Fatalf("bob should get the hammer, inventory %v", bob.Inventory)
+	}
+	if slices.Contains(g.roomItems["loc.votive_chapel"], "item.vergers_hammer") {
+		t.Fatal("hammer is now both in a room and in bob's inventory")
+	}
+}

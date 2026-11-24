@@ -46,9 +46,10 @@ func (g *Game) talk(p *Player, args string) Result {
 	}
 
 	id, npc := g.findNPCInRoom(p.Room, args)
-	if id == "" {
+	if id == "" || !g.isNPCAlive(id) { // a dead enemy is not in the room until it respawns
 		return Result{Reply: protocol.ErrNPCNotFound}
 	}
+	g.log.Info("npc_talk", "player", p.Name, "npc", id, "room", p.Room)
 	if len(npc.Dialogue) == 0 {
 		return Result{Reply: "OK ..."}
 	}

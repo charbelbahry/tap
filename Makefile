@@ -10,6 +10,8 @@ GUIPORT     ?= 8080
 SERVER      ?= 127.0.0.1:$(PORT)
 WORLD       ?= data/world.yaml
 LINT_VERSION := v2.15.0
+# go install puts the linter in GOPATH/bin, which is often not on PATH.
+LINT        := $(shell go env GOPATH)/bin/golangci-lint
 
 .PHONY: install build run-server run-client run-client-gui lint test fmt clean
 
@@ -30,7 +32,7 @@ run-client-gui: ## Start the GUI bridge to SERVER, then open http://127.0.0.1:GU
 	go run ./cmd/gui -port $(GUIPORT) -server $(SERVER)
 
 lint: ## Run golangci-lint (includes go vet and staticcheck)
-	golangci-lint run ./...
+	$(LINT) run ./...
 
 test: ## Run all tests with the race detector
 	go test -race ./...

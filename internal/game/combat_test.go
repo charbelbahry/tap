@@ -318,3 +318,20 @@ func TestBaal_ImmunityWithoutQuestion(t *testing.T) {
 		t.Fatalf("expected normal damage to Baal with question, got %d", d.Damage)
 	}
 }
+
+// When one player kills a shared enemy, the other attackers leave combat too.
+func TestKill_EndsCombatForAllAttackers(t *testing.T) {
+	g := newTestCombatGame()
+	g.Connect("alice")
+	g.Connect("bob")
+	alice, bob := g.players["alice"], g.players["bob"]
+	alice.Room, bob.Room = "loc.pilgrims_road", "loc.pilgrims_road"
+	bob.InCombat, bob.CombatTarget = true, "npc.rotting_sentry"
+	g.enemyHP["npc.rotting_sentry"] = 1
+
+	g.Handle("alice", "ATTACK", "rotting sentry")
+
+	if bob.InCombat || bob.CombatTarget != "" {
+		t.Fatalf("bob still fighting a dead enemy: %v %q", bob.InCombat, bob.CombatTarget)
+	}
+}

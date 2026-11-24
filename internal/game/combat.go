@@ -58,6 +58,7 @@ func (g *Game) roomHasItem(roomID, itemID string) bool {
 
 // handlePlayerDeath moves player to safe room with 50 HP and clears combat.
 func (g *Game) handlePlayerDeath(p *Player) {
+	g.log.Info("player_died", "player", p.Name, "room", p.Room, "killer", p.CombatTarget, "respawn", g.world.Map.SafeRoom)
 	p.HP = 50
 	p.Room = g.world.Map.SafeRoom
 	p.InCombat = false
@@ -85,10 +86,11 @@ func (g *Game) recordQuestKill(p *Player, npcID string) {
 	g.advanceKillQuest(p, npcID)
 }
 
-// combatReply marshals fields as the OK reply and sends the same JSON to
-// the given players as EVT ROOM COMBAT <player> <npc> <json>.
-func combatReply(fields map[string]any, to []string, player, npcID string) (string, Event) {
+// combatReply marshals fields as the OK reply, logs the combat result, and sends
+// the same JSON to the given players as EVT ROOM COMBAT <player> <npc> <json>.
+func (g *Game) combatReply(fields map[string]any, to []string, player, npcID string) (string, Event) {
 	resp, _ := json.Marshal(fields)
+	g.log.Info("combat", "player", player, "npc", npcID, "result", string(resp))
 	evt := Event{To: to, Line: "EVT ROOM COMBAT " + player + " " + npcID + " " + string(resp)}
 	return "OK " + string(resp), evt
 }
@@ -126,13 +128,13 @@ func (g *Game) attack(p *Player, args string) Result {
 	if p.HP <= 0 {
 		oldRoom := p.Room
 		g.handlePlayerDeath(p)
-		reply, evt := combatReply(map[string]any{
-			"attacker_hp": 50, "target_hp": g.enemyHP[npcID], "damage": playerDmg, "status": "defeat",
+		reply, evt := g.combatReply(map[string]any{
+			"attacker_hp": p.HP, "target_hp": g.enemyHP[npcID], "damage": playerDmg, "status": "defeat",
 		}, g.namesInRoom(oldRoom), p.Name, npcID)
 		return Result{Reply: reply, Events: append([]Event{evt}, g.presenceEvents(oldRoom, p)...)}
 	}
 
-	reply, evt := combatReply(map[string]any{
+	reply, evt := g.combatReply(map[string]any{
 		"attacker_hp": p.HP, "target_hp": g.enemyHP[npcID], "damage": playerDmg, "status": "combat",
 	}, g.othersInRoom(p), p.Name, npcID)
 	return Result{Reply: reply, Events: []Event{evt}}
@@ -151,11 +153,19 @@ func (g *Game) playerDamage(p *Player, npcID string) int {
 func (g *Game) killEnemy(p *Player, npcID string, playerDmg int) Result {
 	g.enemyHP[npcID] = 0
 	g.enemyRespawnAt[npcID] = time.Now().Add(45 * time.Second)
+	// Everyone fighting this enemy (shared fight) leaves combat, not just the killer.
+	for _, other := range g.players {
+		if other.CombatTarget == npcID {
+			other.InCombat = false
+			other.CombatTarget = ""
+		}
+	}
 	p.InCombat = false
 	p.CombatTarget = ""
+	g.log.Info("enemy_killed", "player", p.Name, "npc", npcID, "room", p.Room)
 	g.creditKill(p, npcID)
 
-	reply, evt := combatReply(map[string]any{
+	reply, evt := g.combatReply(map[string]any{
 		"attacker_hp": p.HP, "target_hp": 0, "damage": playerDmg, "status": "victory",
 	}, g.namesInRoom(p.Room), p.Name, npcID)
 	return Result{Reply: reply, Events: []Event{evt}}
@@ -176,13 +186,13 @@ func (g *Game) defend(p *Player) Result {
 	if p.HP <= 0 {
 		oldRoom := p.Room
 		g.handlePlayerDeath(p)
-		reply, evt := combatReply(map[string]any{
-			"hp": 50, "damage_taken": taken, "status": "defeat",
+		reply, evt := g.combatReply(map[string]any{
+			"hp": p.HP, "damage_taken": taken, "status": "defeat",
 		}, g.namesInRoom(oldRoom), p.Name, target)
 		return Result{Reply: reply, Events: append([]Event{evt}, g.presenceEvents(oldRoom, p)...)}
 	}
 
-	reply, evt := combatReply(map[string]any{
+	reply, evt := g.combatReply(map[string]any{
 		"hp": p.HP, "damage_taken": taken, "status": "combat",
 	}, g.othersInRoom(p), p.Name, target)
 	return Result{Reply: reply, Events: []Event{evt}}
@@ -217,6 +227,7 @@ func (g *Game) flee(p *Player) Result {
 	}
 
 	oldRoom := p.Room
+	g.log.Info("combat_flee", "player", p.Name, "npc", p.CombatTarget, "from", oldRoom, "to", targetRoom)
 	p.Room = targetRoom
 	p.InCombat = false
 	p.CombatTarget = ""

@@ -12,3 +12,11 @@ bin/
 ROLE_A_PLAN.md
 .go/
 sss.html
+
+# Working notes and reference material, kept local only
+PLAN.md
+ROLE_B_PLAN.md
+TODO.md
+vault/
+en.subject.pdf
+protocol-rfc.html

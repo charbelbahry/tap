@@ -106,7 +106,7 @@ func TestStateErrors(t *testing.T) {
 	expect(t, c, r, "OK connected")
 	expect(t, c, r, "EVT STATS players=1")
 	send(t, c, "CONNECT alice2\n")
-	expect(t, c, r, "ERR 402 ALREADY_CONNECTED")
+	expect(t, c, r, "ERR 409 ALREADY_CONNECTED")
 	send(t, c, "FLY\n")
 	expect(t, c, r, "ERR 400 BAD_REQUEST")
 }

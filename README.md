@@ -106,11 +106,11 @@ The subject asks for strict RFC adherence, so the server uses the RFC forms. **O
 | Code | Message | When |
 |---|---|---|
 | 400 | `BAD_REQUEST` | Unknown command, missing argument, bad chat scope, invalid name, control characters, invalid UTF-8, or a line over 1024 bytes (this last case also closes the connection) |
-| 402 | `ALREADY_CONNECTED` | A second `CONNECT` on one connection |
 | 403 | `NOT_AUTHENTICATED` | Any command other than `CONNECT`/`QUIT` before `CONNECT` |
 | 404 | `PLAYER_NOT_FOUND` | `GROUP INVITE` of an unknown player |
 | 407 | `NOT_INVITED` | `GROUP JOIN` without an invite from that leader |
 | 408 | `NOT_IN_COMBAT` | `DEFEND` or `FLEE` outside combat |
+| 409 | `ALREADY_CONNECTED` | A second `CONNECT` on one connection |
 | 429 | `RATE_LIMITED` | More than 10 commands per second |
 
 `ERR 900 CONNECTION_FAILED` (RFC) is sent when the server is full (100 connections), and by the GUI bridge when it cannot reach the server.

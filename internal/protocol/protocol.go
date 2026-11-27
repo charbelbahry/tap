@@ -34,7 +34,7 @@ const (
 // Error replies we add. Each one is documented in the README.
 const (
 	ErrBadRequest       = "ERR 400 BAD_REQUEST"
-	ErrAlreadyConnected = "ERR 402 ALREADY_CONNECTED"
+	ErrAlreadyConnected = "ERR 409 ALREADY_CONNECTED"
 	ErrNotAuthenticated = "ERR 403 NOT_AUTHENTICATED"
 	ErrPlayerNotFound   = "ERR 404 PLAYER_NOT_FOUND"
 	ErrNotInvited       = "ERR 407 NOT_INVITED"
